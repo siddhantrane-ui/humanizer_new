@@ -1,0 +1,28 @@
+stages:
+
+  correct_grammar:
+    cmd: venv/Scripts/python correct_grammar.py
+    deps:
+      - correct_grammar.py
+      - data/raw_humanize_data/human_texts.jsonl
+    params:
+      - n_records
+      - model
+      - max_workers
+      - random_seed
+    outs:
+      - data/corrected_humanized_version/corrected.jsonl:
+          cache: true
+
+  generate_pairs:
+    cmd: venv/Scripts/python generate_pairs.py
+    deps:
+      - generate_pairs.py
+      - data/corrected_humanized_version/corrected.jsonl
+    params:
+      - n_records
+      - model
+      - max_workers
+    outs:
+      - data/JsonL_data_to_train/pairs.jsonl:
+          cache: true

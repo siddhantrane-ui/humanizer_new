@@ -1,0 +1,9 @@
+# Number of records to process through the full pipeline.
+# Stage 1 corrects grammar for this many records.
+# Stage 2 generates AI pairs for those same records.
+n_records: 1000
+
+# ── Model settings ────────────────────────────────────────────────────────────
+model: llama-3.1-8b-instant
+max_workers: 20
+random_seed: 42

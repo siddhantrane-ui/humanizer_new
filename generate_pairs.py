@@ -16,17 +16,22 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import yaml
 from dotenv import load_dotenv
 import groq
 
 load_dotenv()
 
-# ── Config ────────────────────────────────────────────────────────────────────
+# ── Load params ───────────────────────────────────────────────────────────────
+with open("params.yaml") as f:
+    _p = yaml.safe_load(f)
+
 INPUT_PATH  = "data/corrected_humanized_version/corrected.jsonl"
 OUTPUT_DIR  = "data/JsonL_data_to_train"
 OUTPUT_PATH = os.path.join(OUTPUT_DIR, "pairs.jsonl")
-MODEL       = "llama-3.1-8b-instant"
-MAX_WORKERS = 20
+N_RECORDS   = _p["n_records"]
+MODEL       = _p["model"]
+MAX_WORKERS = _p["max_workers"]
 RETRY_DELAY = 5
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -109,20 +114,11 @@ def main():
                 all_records.append(json.loads(line))
 
     total = len(all_records)
-    print(f"Total corrected records available: {total:,}\n")
+    n     = min(N_RECORDS, total)
+    print(f"Total available  : {total:,}")
+    print(f"From params.yaml : {n:,}\n")
 
-    # ── Ask user how many to process ─────────────────────────────────────────
-    while True:
-        try:
-            raw = input(f"How many pairs to generate? (1 – {total:,}): ").strip()
-            n = int(raw)
-            if 1 <= n <= total:
-                break
-            print(f"  Enter a number between 1 and {total:,}.")
-        except ValueError:
-            print("  Invalid input. Enter a whole number (e.g. 5000).")
-
-    selected = all_records[:n]  # take first N (already randomly sampled upstream)
+    selected = all_records[:n]  # same N as correct_grammar stage
 
     # ── Resume support ────────────────────────────────────────────────────────
     os.makedirs(OUTPUT_DIR, exist_ok=True)

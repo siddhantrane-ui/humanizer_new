@@ -13,18 +13,23 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import yaml
 from dotenv import load_dotenv
 import groq
 
 load_dotenv()
 
-# ── Config ────────────────────────────────────────────────────────────────────
+# ── Load params ───────────────────────────────────────────────────────────────
+with open("params.yaml") as f:
+    _p = yaml.safe_load(f)
+
 INPUT_PATH  = "data/raw_humanize_data/human_texts.jsonl"
 OUTPUT_DIR  = "data/corrected_humanized_version"
-MODEL       = "llama-3.1-8b-instant"
-MAX_WORKERS = 20
+N_RECORDS   = _p["n_records"]
+MODEL       = _p["model"]
+MAX_WORKERS = _p["max_workers"]
+RANDOM_SEED = _p["random_seed"]
 RETRY_DELAY = 5
-RANDOM_SEED = 42
 # ─────────────────────────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = (
@@ -97,18 +102,9 @@ def main():
                 all_records.append(json.loads(line))
 
     total = len(all_records)
-    print(f"Total records available in raw_humanize_data: {total:,}\n")
-
-    # ── Ask user how many to select ───────────────────────────────────────────
-    while True:
-        try:
-            raw = input(f"How many records to select and correct? (1 – {total:,}): ").strip()
-            n = int(raw)
-            if 1 <= n <= total:
-                break
-            print(f"  Enter a number between 1 and {total:,}.")
-        except ValueError:
-            print("  Invalid input. Enter a whole number (e.g. 10000).")
+    n     = min(N_RECORDS, total)
+    print(f"Total available  : {total:,}")
+    print(f"From params.yaml : {n:,}\n")
 
     # ── Sample N records ──────────────────────────────────────────────────────
     random.seed(RANDOM_SEED)

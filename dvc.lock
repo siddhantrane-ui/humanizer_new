@@ -1,0 +1,66 @@
+schema: '2.0'
+stages:
+  ingest_csv:
+    cmd: venv\Scripts\python src/data_ingestion.py
+    deps:
+    - path: data/raw_csv_data
+      hash: md5
+      md5: d737d5c2c45c2074a92477cb5ab0a975.dir
+      size: 722575511
+      nfiles: 1
+    - path: src/data_ingestion.py
+      hash: md5
+      md5: 8519231b2f79d13bab0fcca69d0870ab
+      size: 5935
+    params:
+      params.yaml:
+        n_records: 10
+        random_seed: 42
+    outs:
+    - path: data/raw_humanize_data/human_texts.jsonl
+      hash: md5
+      md5: c933abce70709cbd2ba8d8e3b41fceed
+      size: 20801
+  correct_grammar:
+    cmd: venv\Scripts\python src/correct_grammar.py
+    deps:
+    - path: data/raw_humanize_data/human_texts.jsonl
+      hash: md5
+      md5: c933abce70709cbd2ba8d8e3b41fceed
+      size: 20801
+    - path: src/correct_grammar.py
+      hash: md5
+      md5: 28d7716db41f6356191e17598012b92b
+      size: 6947
+    params:
+      params.yaml:
+        max_workers: 8
+        model: llama-3.1-8b-instant
+        n_records: 10
+        random_seed: 42
+    outs:
+    - path: data/corrected_humanized_version/corrected.jsonl
+      hash: md5
+      md5: 489a9df01a01ae91cd41c343d788deaf
+      size: 41488
+  generate_pairs:
+    cmd: venv\Scripts\python src/generate_pairs.py
+    deps:
+    - path: data/corrected_humanized_version/corrected.jsonl
+      hash: md5
+      md5: 489a9df01a01ae91cd41c343d788deaf
+      size: 41488
+    - path: src/generate_pairs.py
+      hash: md5
+      md5: 62146a80f95939dc083af832122a8a16
+      size: 8552
+    params:
+      params.yaml:
+        max_workers: 8
+        model: llama-3.1-8b-instant
+        n_records: 10
+    outs:
+    - path: data/JsonL_data_to_train/pairs.jsonl
+      hash: md5
+      md5: f5a3036b25e5005b8b24d36dcc15db01
+      size: 47674

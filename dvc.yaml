@@ -1,9 +1,21 @@
 stages:
 
-  correct_grammar:
-    cmd: venv/Scripts/python correct_grammar.py
+  ingest_csv:
+    cmd: venv\Scripts\python src/data_ingestion.py
     deps:
-      - correct_grammar.py
+      - src/data_ingestion.py
+      - data/raw_csv_data
+    params:
+      - n_records
+      - random_seed
+    outs:
+      - data/raw_humanize_data/human_texts.jsonl:
+          cache: true
+
+  correct_grammar:
+    cmd: venv\Scripts\python src/correct_grammar.py
+    deps:
+      - src/correct_grammar.py
       - data/raw_humanize_data/human_texts.jsonl
     params:
       - n_records
@@ -15,9 +27,9 @@ stages:
           cache: true
 
   generate_pairs:
-    cmd: venv/Scripts/python generate_pairs.py
+    cmd: venv\Scripts\python src/generate_pairs.py
     deps:
-      - generate_pairs.py
+      - src/generate_pairs.py
       - data/corrected_humanized_version/corrected.jsonl
     params:
       - n_records
@@ -26,3 +38,44 @@ stages:
     outs:
       - data/JsonL_data_to_train/pairs.jsonl:
           cache: true
+
+  finetune:
+    cmd: venv\Scripts\python src/finetune.py
+    deps:
+      - src/finetune.py
+      - data/JsonL_data_to_train/pairs.jsonl
+    params:
+      - finetune.max_seq_length
+      - finetune.load_in_4bit
+      - finetune.bf16
+      - finetune.lora_r
+      - finetune.lora_alpha
+      - finetune.lora_dropout
+      - finetune.use_rslora
+      - finetune.per_device_train_batch_size
+      - finetune.gradient_accumulation_steps
+      - finetune.num_train_epochs
+      - finetune.learning_rate
+      - finetune.warmup_ratio
+      - finetune.lr_scheduler_type
+      - finetune.logging_steps
+      - finetune.save_steps
+    outs:
+      - humanizer_final:
+          cache: false
+
+  merge:
+    cmd: venv\Scripts\python src/merge.py
+    deps:
+      - src/merge.py
+      - humanizer_final
+    params:
+      - finetune.max_seq_length
+      - finetune.merged_dir
+      - finetune.gguf_dir
+      - finetune.quantization_method
+    outs:
+      - humanizer_merged:
+          cache: false
+      - model:
+          cache: false

@@ -1,0 +1,19 @@
+# ── Data pipeline (local) ──────────────────────────────────────────────────────
+# correct_grammar.py, generate_pairs.py
+groq==1.1.1
+python-dotenv==1.2.2
+PyYAML==6.0.3
+pandas==3.0.1
+tqdm==4.67.3
+
+# ── Data versioning ────────────────────────────────────────────────────────────
+dvc==3.67.0
+dvc-gdrive==3.0.1
+
+# ── Fine-tuning ──────────────────────────────
+# !pip install unsloth
+# !pip install --no-deps bitsandbytes accelerate xformers peft trl triton
+# datasets is pulled in by unsloth
+
+# ── Evaluation ───────────────────────────────────
+# !pip install llama-cpp-python

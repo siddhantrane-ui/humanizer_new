@@ -7,6 +7,7 @@ Safe to interrupt and resume — skips already-processed records.
 """
 
 import json
+import logging
 import os
 import random
 import time
@@ -16,8 +17,31 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 import groq
+from tqdm import tqdm
 
 load_dotenv()
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+class _TqdmHandler(logging.StreamHandler):
+    """Routes console log output through tqdm.write() so the bar stays clean."""
+    def emit(self, record):
+        tqdm.write(self.format(record))
+
+os.makedirs("logs", exist_ok=True)
+_fmt = logging.Formatter("%(asctime)s  %(levelname)s  %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+
+_file_h = logging.FileHandler("logs/correct_grammar.log", encoding="utf-8")
+_file_h.setFormatter(_fmt)
+_cons_h = _TqdmHandler()
+_cons_h.setFormatter(_fmt)
+
+logging.basicConfig(level=logging.INFO, handlers=[_file_h, _cons_h])
+log = logging.getLogger(__name__)
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("groq").setLevel(logging.WARNING)
+# ─────────────────────────────────────────────────────────────────────────────
 
 # ── Load params ───────────────────────────────────────────────────────────────
 with open("params.yaml") as f:
@@ -47,8 +71,8 @@ client = groq.Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 def clean_text(text: str) -> str:
     """Remove stray backslash artifacts while preserving real newlines."""
-    text = text.replace("\\\\", " ")  # literal \\ → space
-    text = text.replace("\\", " ")    # remaining lone \ → space
+    text = text.replace("\\\\", " ")
+    text = text.replace("\\", " ")
     return text
 
 
@@ -66,15 +90,17 @@ def fix_text(text: str) -> str:
             return clean_text(resp.choices[0].message.content.strip())
         except Exception as e:
             if "rate" in str(e).lower() or "429" in str(e):
-                time.sleep(RETRY_DELAY * (attempt + 1))
+                wait = RETRY_DELAY * (attempt + 1)
+                log.warning(f"Rate limit hit — retrying in {wait}s (attempt {attempt + 1}/5)")
+                time.sleep(wait)
             else:
-                print(f"  Error: {e}")
-                return text  # return original on non-rate errors
-    return text  # return original if all retries fail
+                log.error(f"Groq error: {e}")
+                return text
+    log.warning("All retries exhausted — returning original text")
+    return text
 
 
 def load_already_done(output_path: str) -> set:
-    """Returns set of record IDs already saved in the output file."""
     done = set()
     p = Path(output_path)
     if not p.exists():
@@ -84,16 +110,18 @@ def load_already_done(output_path: str) -> set:
             line = line.strip()
             if line:
                 try:
-                    record = json.loads(line)
-                    done.add(record["id"])
+                    done.add(json.loads(line)["id"])
                 except Exception:
                     pass
     return done
 
 
 def main():
-    # ── Load input records first so user knows the total ──────────────────────
-    print(f"Loading records from {INPUT_PATH} ...")
+    log.info("=" * 60)
+    log.info("correct_grammar.py started")
+    log.info("=" * 60)
+
+    log.info(f"Loading records from {INPUT_PATH} ...")
     all_records = []
     with open(INPUT_PATH, "r", encoding="utf-8") as f:
         for line in f:
@@ -103,33 +131,29 @@ def main():
 
     total = len(all_records)
     n     = min(N_RECORDS, total)
-    print(f"Total available  : {total:,}")
-    print(f"From params.yaml : {n:,}\n")
+    log.info(f"Total available  : {total:,}")
+    log.info(f"From params.yaml : {n:,}")
 
-    # ── Sample N records ──────────────────────────────────────────────────────
     random.seed(RANDOM_SEED)
     selected = random.sample(all_records, n)
-    print(f"Selected : {len(selected):,} records (seed={RANDOM_SEED})")
+    log.info(f"Selected         : {len(selected):,} records (seed={RANDOM_SEED})")
 
-    # ── Set up output path ────────────────────────────────────────────────────
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     output_path = os.path.join(OUTPUT_DIR, "corrected.jsonl")
 
-    # ── Skip already-done records (resume support) ────────────────────────────
     done_ids = load_already_done(output_path)
-    todo = [r for r in selected if r["id"] not in done_ids]
+    todo     = [r for r in selected if r["id"] not in done_ids]
 
-    print(f"Already done : {len(done_ids):,}")
-    print(f"To process   : {len(todo):,}")
-    print(f"Model        : {MODEL}")
-    print(f"Workers      : {MAX_WORKERS}")
-    print(f"Output       : {output_path}\n")
+    log.info(f"Already done     : {len(done_ids):,}")
+    log.info(f"To process       : {len(todo):,}")
+    log.info(f"Model            : {MODEL}")
+    log.info(f"Workers          : {MAX_WORKERS}")
+    log.info(f"Output           : {output_path}")
 
     if not todo:
-        print("Nothing to do — all records already processed!")
+        log.info("Nothing to do — all records already processed!")
         return
 
-    # ── Process concurrently ──────────────────────────────────────────────────
     out_file  = open(output_path, "a", encoding="utf-8")
     completed = len(done_ids)
 
@@ -143,19 +167,22 @@ def main():
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         futures = {executor.submit(process, r): r for r in todo}
-        for future in as_completed(futures):
-            try:
-                result = future.result()
-                out_file.write(json.dumps(result, ensure_ascii=False) + "\n")
-                out_file.flush()
-                completed += 1
-                if completed % 100 == 0 or completed == n:
-                    print(f"  [{completed:,}/{n:,}] done")
-            except Exception as e:
-                print(f"  Failed: {e}")
+        with tqdm(total=len(todo), desc="Correcting grammar", unit="record") as pbar:
+            for future in as_completed(futures):
+                try:
+                    result = future.result()
+                    out_file.write(json.dumps(result, ensure_ascii=False) + "\n")
+                    out_file.flush()
+                    completed += 1
+                    pbar.update(1)
+                    pbar.set_postfix(done=completed, total=n)
+                except Exception as e:
+                    log.error(f"Record failed: {e}")
+                    pbar.update(1)
 
     out_file.close()
-    print(f"\n✅ Saved {completed:,} records to {output_path}")
+    log.info(f"Saved {completed:,} records to {output_path}")
+    log.info("correct_grammar.py complete")
 
 
 if __name__ == "__main__":

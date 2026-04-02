@@ -4,3 +4,5 @@ __pycache__/
 .env
 AI_Human.csv
 /data
+!data/**/*.dvc
+logs/
